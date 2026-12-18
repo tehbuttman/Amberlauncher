@@ -1,4 +1,13 @@
 package com.amberos.launcher.ui
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.navigationBarsPadding
+import kotlin.math.roundToInt
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -74,7 +83,25 @@ fun QuickOverlay(
 ) {
     val context = LocalContext.current
     val accent = MaterialTheme.colorScheme.primary
+    val camera = remember { context.getSystemService(CameraManager::class.java) }
+    val torchId = remember(camera) { runCatching {
+        camera?.cameraIdList?.firstOrNull { camera.getCameraCharacteristics(it)[CameraCharacteristics.FLASH_INFO_AVAILABLE] == true }
+    }.getOrNull() }
     var torchEnabled by remember { mutableStateOf(false) }
+    DisposableEffect(visible, torchId) {
+        val callback = object : CameraManager.TorchCallback() {
+            override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                if (cameraId == torchId) torchEnabled = enabled
+            }
+            override fun onTorchModeUnavailable(cameraId: String) {
+                if (cameraId == torchId) torchEnabled = false
+            }
+        }
+        val registered = visible && torchId != null && camera != null && runCatching {
+            camera.registerTorchCallback(callback, Handler(Looper.getMainLooper()))
+        }.isSuccess
+        onDispose { if (registered) camera?.unregisterTorchCallback(callback) }
+    }
     var brightnessLevel by remember {
         val current = (context as? Activity)?.window?.attributes?.screenBrightness ?: -1f
         mutableFloatStateOf(if (current in 0f..1f) current else 0.72f)
@@ -88,19 +115,14 @@ fun QuickOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.88f))
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures { _, dragAmount ->
-                        if (dragAmount < -24f) {
-                            onDismiss()
-                        }
-                    }
-                }
                 .clickable(onClick = onDismiss)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 14.dp)
                     .clickable(enabled = false) { }
             ) {
@@ -116,7 +138,7 @@ fun QuickOverlay(
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(
-                            text = "Quick toggles & system panels",
+                            text = "Connections, sound and display",
                             style = MaterialTheme.typography.labelSmall,
                             color = AmberColors.TextSecondary
                         )
@@ -249,7 +271,7 @@ fun QuickOverlay(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Display Brightness",
+                                    text = "Launcher brightness",
                                     style = MaterialTheme.typography.titleMedium
                                 )
                             }
@@ -276,6 +298,8 @@ fun QuickOverlay(
                     }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
+                MediaVolume()
+                Spacer(modifier = Modifier.height(14.dp))
                 // Quick Shortcuts Row: Flashlight, Camera, Calculator, Settings
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -288,9 +312,8 @@ fun QuickOverlay(
                         accent = accent,
                         modifier = Modifier.weight(1f),
                         onClick = {
-                            val next = !torchEnabled
-                            if (toggleTorch(context, next)) {
-                                torchEnabled = next
+                            if (torchId == null || camera == null || runCatching { camera.setTorchMode(torchId, !torchEnabled) }.isFailure) {
+                                Toast.makeText(context, "Flashlight unavailable.", Toast.LENGTH_SHORT).show()
                             }
                         }
                     )
@@ -432,19 +455,39 @@ private fun ShortcutCircleButton(
         }
     }
 }
-private fun toggleTorch(context: Context, enabled: Boolean): Boolean {
-    return try {
-        val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
-            val chars = cameraManager.getCameraCharacteristics(id)
-            chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-        } ?: return false
-        cameraManager.setTorchMode(cameraId, enabled)
-        true
-    } catch (_: Exception) {
-        false
+@Composable
+private fun MediaVolume() {
+    val context = LocalContext.current
+    val audio = remember { context.getSystemService(AudioManager::class.java) } ?: return
+    val stream = AudioManager.STREAM_MUSIC
+    val max = audio.getStreamMaxVolume(stream)
+    if (max <= 0) return
+    var level by remember { mutableFloatStateOf(audio.getStreamVolume(stream).toFloat()) }
+    DisposableEffect(audio) {
+        val observer = object : android.database.ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { level = audio.getStreamVolume(stream).toFloat() }
+        }
+        context.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, observer)
+        onDispose { context.contentResolver.unregisterContentObserver(observer) }
+    }
+    Surface(shape = RoundedCornerShape(22.dp), color = AmberColors.FrostedSurface,
+        border = BorderStroke(.5.dp, AmberColors.HairlineBorder)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.VolumeUp, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Text("Media volume", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text("${(level / max * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
+            }
+            Slider(level, onValueChange = {
+                val target = it.roundToInt()
+                runCatching { audio.setStreamVolume(stream, target, 0) }
+                level = audio.getStreamVolume(stream).toFloat()
+            }, valueRange = 0f..max.toFloat(), enabled = !audio.isVolumeFixed)
+        }
     }
 }
+
 private fun setWindowBrightness(context: Context, brightness: Float) {
     val window = (context as? Activity)?.window ?: return
     val params: WindowManager.LayoutParams = window.attributes

@@ -40,3 +40,23 @@ jobs:
         env:
           APK_URL: ${{ steps.apk.outputs.artifact-url }}
         run: echo "[Download app-debug.apk]($APK_URL)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Enable emulator acceleration
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: sudo chmod a+rw /dev/kvm
+      - name: Test launcher on Android 15
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: python3 .github/scripts/launcher_smoke.py
+      - name: Upload home screen preview
+        if: success() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v7
+        with:
+          path: amber-home.png
+          archive: false
+          if-no-files-found: error

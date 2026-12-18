@@ -1,5 +1,7 @@
 package com.amberos.launcher.ui
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,6 +48,7 @@ import com.amberos.launcher.ui.theme.AmberColors
 @Composable
 fun SettingsSheet(
     state: LauncherState,
+    onWallpaper: (String) -> Unit,
     onSelectAccent: (AccentPreset) -> Unit,
     onSelectGridColumns: (Int) -> Unit,
     onToggleShowLabels: (Boolean) -> Unit,
@@ -73,6 +76,7 @@ fun SettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .navigationBarsPadding()
                 .padding(bottom = 24.dp)
@@ -83,7 +87,7 @@ fun SettingsSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "AmberOS Settings",
+                    text = "Personalize home",
                     style = MaterialTheme.typography.titleLarge
                 )
                 IconButton(onClick = onDismiss) {
@@ -95,6 +99,9 @@ fun SettingsSheet(
                 }
             }
             Spacer(modifier = Modifier.height(14.dp))
+            SectionLabel("WALLPAPER")
+            WallpaperChoices(state.wallpaper, onWallpaper)
+            Spacer(modifier = Modifier.height(18.dp))
             // Accent Color Section
             SectionLabel("ACCENT COLOR")
             Surface(

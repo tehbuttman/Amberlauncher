@@ -25,6 +25,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.runtime.rememberCoroutineScope
+import com.amberos.launcher.data.HomeWidgets
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -91,6 +98,9 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun AmberHomePager(
     pagerState: PagerState,
+    widgets: HomeWidgets,
+    onAddWidget: () -> Unit,
+    onSearch: () -> Unit,
     allApps: List<AppEntry>,
     dockApps: List<AppEntry>,
     state: LauncherState,
@@ -114,18 +124,9 @@ fun AmberHomePager(
             delay(15_000L)
         }
     }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(AmberColors.OledBlack)
-            .pointerInput(Unit) {
-                detectVerticalDragGestures { _, dragAmount ->
-                    if (dragAmount > 34f) {
-                        onOpenControlCenter()
-                    }
-                }
-            }
-    ) {
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxSize()) {
+        HorizonPaper(Horizon.from(state.wallpaper), Modifier.fillMaxSize())
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -151,8 +152,10 @@ fun AmberHomePager(
                         now = now,
                         visibleApps = visibleApps,
                         dockApps = dockApps,
-                        gridColumns = state.gridColumns,
-                        showLabels = state.showLabels,
+                        state = state,
+                        widgets = widgets,
+                        onAddWidget = onAddWidget,
+                        onSearch = onSearch,
                         onLaunchApp = onLaunchApp,
                         onOpenAppInfo = onOpenAppInfo,
                         onUninstallApp = onUninstallApp,
@@ -162,6 +165,7 @@ fun AmberHomePager(
                         onOpenSettings = onOpenSettings
                     )
                     else -> AppLibraryPage(
+                        active = pagerState.currentPage == 2,
                         visibleApps = visibleApps,
                         onLaunchApp = onLaunchApp,
                         onOpenAppInfo = onOpenAppInfo,
@@ -172,27 +176,8 @@ fun AmberHomePager(
                     )
                 }
             }
-            // Minimal iOS-style page indicator dots
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp, top = 4.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                repeat(3) { index ->
-                    val selected = pagerState.currentPage == index
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 4.dp)
-                            .size(width = if (selected) 18.dp else 6.dp, height = 6.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.primary
-                                else Color.White.copy(alpha = 0.24f)
-                            )
-                    )
-                }
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                PageTabs(pagerState.currentPage) { index -> scope.launch { pagerState.animateScrollToPage(index) } }
             }
         }
     }
@@ -518,8 +503,10 @@ private fun HomeGridPage(
     now: LocalDateTime,
     visibleApps: List<AppEntry>,
     dockApps: List<AppEntry>,
-    gridColumns: Int,
-    showLabels: Boolean,
+    state: LauncherState,
+    widgets: HomeWidgets,
+    onAddWidget: () -> Unit,
+    onSearch: () -> Unit,
     onLaunchApp: (AppEntry) -> Unit,
     onOpenAppInfo: (AppEntry) -> Unit,
     onUninstallApp: (AppEntry) -> Unit,
@@ -528,202 +515,100 @@ private fun HomeGridPage(
     onOpenControlCenter: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    val accent = MaterialTheme.colorScheme.primary
-    var searchQuery by remember { mutableStateOf("") }
-    val timeText = remember(now) { now.format(DateTimeFormatter.ofPattern("h:mm")) }
-    val dateText = remember(now) { now.format(DateTimeFormatter.ofPattern("EEE, MMM d")) }
     val dockIds = remember(dockApps) { dockApps.map { it.id }.toSet() }
-    val mathResult = remember(searchQuery) { evaluateMathExpression(searchQuery) }
-    val gridApps = remember(visibleApps, dockIds, searchQuery) {
-        val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) {
-            visibleApps.filter { it.id !in dockIds }
-        } else {
-            visibleApps.filter {
-                it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
-            }
-        }
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 18.dp)
-    ) {
-        // At-a-Glance Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 14.dp, bottom = 12.dp, start = 4.dp, end = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = timeText,
-                    style = MaterialTheme.typography.displayMedium
-                )
-                Text(
-                    text = dateText,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = accent
-                )
-            }
-            Row {
-                IconButton(onClick = onOpenControlCenter, modifier = Modifier.size(38.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = "Control Center",
-                        tint = AmberColors.TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                IconButton(onClick = onOpenSettings, modifier = Modifier.size(38.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.Apps,
-                        contentDescription = "Settings",
-                        tint = AmberColors.TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-        // Instant math evaluator result chip
-        if (mathResult != null) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = accent.copy(alpha = 0.16f),
-                border = BorderStroke(0.5.dp, accent.copy(alpha = 0.55f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Calculate,
-                            contentDescription = "Calculator result",
-                            tint = accent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = searchQuery.trim(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AmberColors.TextSecondary
-                        )
+    val gridApps = remember(visibleApps, dockIds) { visibleApps.filter { it.id !in dockIds } }
+    val context = LocalContext.current
+    val battery = remember(now) { readBatteryStatus(context) }
+    val accent = MaterialTheme.colorScheme.primary
+    val clockPattern = if (android.text.format.DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm"
+    val time = now.format(DateTimeFormatter.ofPattern(clockPattern))
+    Column(Modifier.fillMaxSize().padding(horizontal = 15.dp)) {
+        LazyVerticalGrid(columns = GridCells.Fixed(state.gridColumns), modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            item(key = "clock", span = { GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.fillMaxWidth().pointerInput(onSearch, onOpenControlCenter) {
+                    var drag = 0f
+                    var controls = false
+                    detectVerticalDragGestures(onDragStart = {
+                        drag = 0f
+                        controls = it.x > size.width / 2f
+                    }, onDragEnd = {
+                        if (drag > 44.dp.toPx()) {
+                            if (controls) onOpenControlCenter() else onSearch()
+                        }
+                    }) { _, amount -> drag += amount }
+                }.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clickable { openAction(context, clockAction) }) {
+                        Text(now.format(DateTimeFormatter.ofPattern("EEEE, MMM d")), color = Color(0xFFFFE7D8),
+                            style = MaterialTheme.typography.titleMedium)
+                        Text(time, color = Color.White, fontSize = 61.sp, lineHeight = 65.sp,
+                            fontWeight = FontWeight.Light, letterSpacing = (-3).sp, maxLines = 1)
                     }
-                    Text(
-                        text = "= $mathResult",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = accent
-                    )
+                    Row(Modifier.clip(CircleShape).background(Color(0xB6222025))) {
+                        IconButton(onClick = onAddWidget) { Icon(Icons.Rounded.Add, "Add widget", tint = Color.White) }
+                        IconButton(onClick = onOpenControlCenter) { Icon(Icons.Rounded.Tune, "Control Center", tint = Color.White) }
+                    }
                 }
             }
-        }
-        // App Icon Grid
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(gridColumns),
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(top = 6.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+            item(key = "glance", span = { GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(Modifier.weight(1.45f).height(96.dp).clickable { openAction(context, calendarAction) },
+                        shape = RoundedCornerShape(22.dp), color = Color(0xE9F4DFCA)) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                            Text(now.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()),
+                                style = MaterialTheme.typography.titleMedium, color = Color(0xFF452D29))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                repeat(5) { index ->
+                                    val date = now.toLocalDate().plusDays(index.toLong())
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(date.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault()),
+                                            style = MaterialTheme.typography.labelSmall, color = Color(0xFF694C45))
+                                        Box(Modifier.size(24.dp).clip(CircleShape).background(if (index == 0) Color(0xFF67392F) else Color.Transparent),
+                                            contentAlignment = Alignment.Center) {
+                                            Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.labelMedium,
+                                                color = if (index == 0) Color.White else Color(0xFF452D29))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Surface(Modifier.weight(1f).height(96.dp).clickable {
+                        openAction(context, batteryAction)
+                    }, shape = RoundedCornerShape(22.dp), color = Color(0xE5212129), border = BorderStroke(1.dp, AmberColors.HairlineBorder)) {
+                        Column(Modifier.padding(horizontal = 13.dp, vertical = 10.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                            Text(if (battery.isCharging) "Charging" else "Battery", style = MaterialTheme.typography.labelMedium)
+                            Text("${battery.levelPercent}%", fontSize = 25.sp, color = Color.White)
+                            LinearProgressIndicator(progress = { battery.levelPercent / 100f }, modifier = Modifier.fillMaxWidth(),
+                                color = accent, trackColor = Color.White.copy(alpha = .13f))
+                        }
+                    }
+                }
+            }
+            items(widgets.ids, key = { "widget_$it" }, span = { GridItemSpan(maxLineSpan) }) { id -> HostedWidget(widgets, id) }
             items(gridApps, key = { it.id }) { app ->
-                AppIconCell(
-                    app = app,
-                    showLabel = showLabels,
-                    iconSize = if (gridColumns == 5) 48.dp else 56.dp,
-                    onClick = { onLaunchApp(app) },
-                    onPinToDock = { onPinToDock(app) },
-                    onAppInfo = { onOpenAppInfo(app) },
-                    onUninstall = { onUninstallApp(app) },
-                    onHide = { onHideApp(app) }
-                )
+                AppIconCell(app, state.showLabels, if (state.gridColumns == 5) 49.dp else 56.dp,
+                    { onLaunchApp(app) }, { onPinToDock(app) }, { onOpenAppInfo(app) }, { onUninstallApp(app) }, { onHideApp(app) })
             }
         }
-        // Floating Search Pill
-        Surface(
-            shape = RoundedCornerShape(99.dp),
-            color = AmberColors.FrostedSurface,
-            border = BorderStroke(0.5.dp, AmberColors.HairlineBorder),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 10.dp)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "Search",
-                    tint = accent,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Box(modifier = Modifier.weight(1f)) {
-                    if (searchQuery.isEmpty()) {
-                        Text(
-                            text = "Search apps or calc (e.g. 24*7)…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AmberColors.TextTertiary
-                        )
-                    }
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            color = AmberColors.TextPrimary
-                        ),
-                        cursorBrush = SolidColor(accent),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (searchQuery.isNotEmpty()) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Clear search",
-                        tint = AmberColors.TextSecondary,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clickable { searchQuery = "" }
-                    )
-                }
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clip(CircleShape).background(Color(0xD5272528)).clickable(onClick = onSearch)
+                .heightIn(min = 40.dp).padding(horizontal = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Search, null, Modifier.size(17.dp), tint = Color.White)
+                Spacer(Modifier.width(7.dp))
+                Text("Search", style = MaterialTheme.typography.labelMedium)
             }
+            IconButton(onClick = onOpenSettings) { Icon(Icons.Rounded.Palette, "Personalize home", tint = Color.White, modifier = Modifier.size(20.dp)) }
         }
-        // 4-Icon Frosted Dock
-        Surface(
-            shape = RoundedCornerShape(30.dp),
-            color = AmberColors.FrostedSurface,
-            border = BorderStroke(0.5.dp, AmberColors.HairlineBorder),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                dockApps.take(4).forEach { app ->
-                    AppIconCell(
-                        app = app,
-                        showLabel = false,
-                        iconSize = 54.dp,
-                        onClick = { onLaunchApp(app) },
-                        onPinToDock = { onPinToDock(app) },
-                        onAppInfo = { onOpenAppInfo(app) },
-                        onUninstall = { onUninstallApp(app) },
-                        onHide = { onHideApp(app) }
-                    )
+        Surface(shape = RoundedCornerShape(30.dp), color = Color(0xCD302D32), border = BorderStroke(1.dp, Color.White.copy(alpha = .18f)),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 5.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                dockApps.forEach { app ->
+                    AppIconCell(app, false, 52.dp, { onLaunchApp(app) }, { onPinToDock(app) }, { onOpenAppInfo(app) },
+                        { onUninstallApp(app) }, { onHideApp(app) })
                 }
             }
         }
@@ -732,9 +617,11 @@ private fun HomeGridPage(
 // ---------------------------------------------------------------------------
 // PAGE 2: APP LIBRARY
 // ---------------------------------------------------------------------------
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun AppLibraryPage(
     visibleApps: List<AppEntry>,
+    active: Boolean,
     onLaunchApp: (AppEntry) -> Unit,
     onOpenAppInfo: (AppEntry) -> Unit,
     onUninstallApp: (AppEntry) -> Unit,
@@ -742,157 +629,68 @@ private fun AppLibraryPage(
     onHideApp: (AppEntry) -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    val accent = MaterialTheme.colorScheme.primary
     var query by remember { mutableStateOf("") }
-    val grouped = remember(visibleApps, query) {
-        val q = query.trim().lowercase()
-        val filtered = if (q.isEmpty()) visibleApps else {
-            visibleApps.filter {
-                it.label.lowercase().contains(q) ||
-                    it.category.lowercase().contains(q) ||
-                    it.packageName.lowercase().contains(q)
-            }
-        }
-        filtered.groupBy { it.category }.toSortedMap()
+    var folder by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(active) { if (!active) folder = null }
+    val groups = remember(visibleApps) { visibleApps.groupBy { it.category }.toSortedMap().toList() }
+    val term = query.trim()
+    val matches = remember(visibleApps, term) {
+        visibleApps.filter { it.label.contains(term, true) || it.packageName.contains(term, true) || it.category.contains(term, true) }
     }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 18.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp, bottom = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = "App Library",
-                    style = MaterialTheme.typography.titleLarge
-                )
-                Text(
-                    text = "${visibleApps.size} installed apps",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AmberColors.TextSecondary
-                )
+    val appCell: @Composable (AppEntry) -> Unit = { app ->
+        AppIconCell(app, true, 51.dp, { onLaunchApp(app) }, { onPinToDock(app) }, { onOpenAppInfo(app) },
+            { onUninstallApp(app) }, { onHideApp(app) })
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 17.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("App Library", style = MaterialTheme.typography.headlineLarge, color = Color.White)
+                Text("${visibleApps.size} apps", style = MaterialTheme.typography.labelMedium)
             }
-            IconButton(onClick = onOpenSettings) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = "Settings",
-                    tint = AmberColors.TextSecondary
-                )
-            }
+            IconButton(onClick = onOpenSettings) { Icon(Icons.Rounded.Tune, "Personalize home", tint = Color.White) }
         }
-        // Library Search Bar
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = AmberColors.FrostedSurface,
-            border = BorderStroke(0.5.dp, AmberColors.HairlineBorder),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 12.dp)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "Search App Library",
-                    tint = accent,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Box(modifier = Modifier.weight(1f)) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = "App Library",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AmberColors.TextTertiary
-                        )
-                    }
-                    BasicTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            color = AmberColors.TextPrimary
-                        ),
-                        cursorBrush = SolidColor(accent),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (query.isNotEmpty()) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Clear",
-                        tint = AmberColors.TextSecondary,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clickable { query = "" }
-                    )
-                }
-            }
-        }
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(bottom = 16.dp)
-        ) {
-            grouped.forEach { (category, appsInCategory) ->
-                item(key = "header_$category") {
-                    Text(
-                        text = category.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accent,
-                        letterSpacing = 1.2.sp,
-                        modifier = Modifier.padding(start = 6.dp, top = 6.dp)
-                    )
-                }
-                item(key = "card_$category") {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = AmberColors.FrostedSurface,
-                        border = BorderStroke(0.5.dp, AmberColors.HairlineBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            appsInCategory.chunked(4).forEach { rowApps ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.Start
-                                ) {
-                                    rowApps.forEach { app ->
-                                        Box(
-                                            modifier = Modifier.weight(1f),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            AppIconCell(
-                                                app = app,
-                                                showLabel = true,
-                                                iconSize = 52.dp,
-                                                onClick = { onLaunchApp(app) },
-                                                onPinToDock = { onPinToDock(app) },
-                                                onAppInfo = { onOpenAppInfo(app) },
-                                                onUninstall = { onUninstallApp(app) },
-                                                onHide = { onHideApp(app) }
-                                            )
-                                        }
-                                    }
-                                    repeat(4 - rowApps.size) {
-                                        Spacer(modifier = Modifier.weight(1f))
+        androidx.compose.material3.OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            singleLine = true, shape = RoundedCornerShape(22.dp), placeholder = { Text("Find an app or category") },
+            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear search") } })
+        if (term.isEmpty()) {
+            LazyVerticalGrid(GridCells.Fixed(2), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(11.dp), contentPadding = PaddingValues(bottom = 14.dp)) {
+                items(groups, key = { it.first }) { (name, apps) ->
+                    Surface(Modifier.fillMaxWidth().clickable { folder = name }, shape = RoundedCornerShape(26.dp),
+                        color = Color(0xE21F1E23), border = BorderStroke(1.dp, AmberColors.HairlineBorder)) {
+                        Column(Modifier.padding(14.dp)) {
+                            apps.take(4).chunked(2).forEach { pair ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+                                    pair.forEach { app ->
+                                        if (app.icon != null) Image(app.icon, null, Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)))
+                                        else Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { Text(app.label.take(1)) }
                                     }
                                 }
                             }
+                            if (apps.size <= 2) Spacer(Modifier.height(38.dp))
+                            Spacer(Modifier.height(4.dp))
+                            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${apps.size} apps", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
+            }
+        } else if (matches.isEmpty()) Text("No matching apps", Modifier.padding(12.dp))
+        else LazyVerticalGrid(GridCells.Adaptive(70.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(matches, key = { it.id }) { appCell(it) }
+        }
+    }
+    val selected = groups.firstOrNull { it.first == folder }
+    if (active && selected != null) {
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { folder = null }, containerColor = Color(0xFF19181C)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(selected.first, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                IconButton(onClick = { folder = null }) { Icon(Icons.Rounded.Close, "Close folder") }
+            }
+            LazyVerticalGrid(GridCells.Adaptive(75.dp), contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
+                items(selected.second, key = { it.id }) { appCell(it) }
             }
         }
     }
@@ -966,6 +764,7 @@ private fun AppIconCell(
             onDismissRequest = { menuExpanded = false },
             containerColor = Color(0xFF1A1A1E)
         ) {
+            if (menuExpanded) AppShortcuts(app) { menuExpanded = false }
             DropdownMenuItem(
                 text = { Text("Pin to Dock", color = AmberColors.TextPrimary) },
                 leadingIcon = {
@@ -1042,7 +841,7 @@ private fun readBatteryStatus(context: Context): BatteryStatus {
 /**
  * Lightweight recursive-descent arithmetic evaluator supporting +, -, *, /, parentheses, and decimals.
  */
-private fun evaluateMathExpression(raw: String): String? {
+internal fun evaluateMathExpression(raw: String): String? {
     val expr = raw.replace(" ", "").replace("×", "*").replace("÷", "/")
     if (expr.length < 3) return null
     if (!expr.any { it == '+' || it == '-' || it == '*' || it == '/' }) return null

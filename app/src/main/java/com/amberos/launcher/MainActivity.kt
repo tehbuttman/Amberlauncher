@@ -8,6 +8,11 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import com.amberos.launcher.data.HomeWidgets
+import com.amberos.launcher.ui.LauncherSearch
+import com.amberos.launcher.ui.WidgetPicker
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -38,6 +43,7 @@ import com.amberos.launcher.ui.theme.AmberOSTheme
 import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private lateinit var appRepository: AppRepository
+    private lateinit var widgets: HomeWidgets
     private lateinit var launcherPrefs: LauncherPrefs
     private var homePressSignal by mutableIntStateOf(0)
     @OptIn(ExperimentalFoundationApi::class)
@@ -47,12 +53,15 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
+        widgets = HomeWidgets(this, savedInstanceState)
         appRepository = AppRepository(this)
         launcherPrefs = LauncherPrefs(this)
         setContent {
             var launcherState by remember { mutableStateOf(launcherPrefs.loadState()) }
             var allApps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
             var showControlCenter by remember { mutableStateOf(false) }
+            var showSearch by remember { mutableStateOf(false) }
+            var showWidgets by remember { mutableStateOf(false) }
             var showSettings by remember { mutableStateOf(false) }
             var reloadTrigger by remember { mutableIntStateOf(0) }
             val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
@@ -94,6 +103,8 @@ class MainActivity : ComponentActivity() {
                 if (homePressSignal > 0) {
                     showControlCenter = false
                     showSettings = false
+                    showSearch = false
+                    showWidgets = false
                     if (pagerState.currentPage != 1) {
                         pagerState.animateScrollToPage(1)
                     }
@@ -103,14 +114,30 @@ class MainActivity : ComponentActivity() {
                 val visible = allApps.filter { it.packageName !in launcherState.hiddenPackages }
                 appRepository.resolveDefaultDockApps(visible, launcherState.pinnedDockPackages)
             }
+            val openApp: (AppEntry) -> Unit = { app ->
+                if (appRepository.launchApp(app)) {
+                    launcherState = launcherState.copy(recentApps = launcherPrefs.recordLaunch(app.id))
+                    showSearch = false
+                } else {
+                    Toast.makeText(this, "This app is no longer available.", Toast.LENGTH_SHORT).show()
+                    reloadTrigger++
+                }
+            }
+            BackHandler(enabled = showControlCenter || pagerState.currentPage != 1) {
+                if (showControlCenter) showControlCenter = false
+                else scope.launch { pagerState.animateScrollToPage(1) }
+            }
             AmberOSTheme(accentPreset = launcherState.accentPreset) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     AmberHomePager(
                         pagerState = pagerState,
+                        widgets = widgets,
+                        onAddWidget = { showWidgets = true },
+                        onSearch = { showSearch = true },
                         allApps = allApps,
                         dockApps = dockApps,
                         state = launcherState,
-                        onLaunchApp = { app -> appRepository.launchApp(app) },
+                        onLaunchApp = openApp,
                         onOpenAppInfo = { app -> appRepository.openAppInfo(app.packageName) },
                         onUninstallApp = { app -> appRepository.uninstallApp(app.packageName) },
                         onPinToDock = { app ->
@@ -143,9 +170,18 @@ class MainActivity : ComponentActivity() {
                         onDismiss = { showControlCenter = false },
                         onOpenSettings = { showSettings = true }
                     )
+                    if (showWidgets) WidgetPicker(widgets) { showWidgets = false }
+                    if (showSearch) LauncherSearch(
+                        allApps.filter { it.packageName !in launcherState.hiddenPackages },
+                        launcherState.recentApps, openApp
+                    ) { showSearch = false }
                     if (showSettings) {
                         SettingsSheet(
                             state = launcherState,
+                            onWallpaper = { choice ->
+                                launcherPrefs.setWallpaper(choice)
+                                launcherState = launcherState.copy(wallpaper = choice)
+                            },
                             onSelectAccent = { preset ->
                                 launcherPrefs.setAccent(preset)
                                 launcherState = launcherState.copy(accentPreset = preset)
@@ -200,6 +236,26 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    override fun onStart() {
+        super.onStart()
+        widgets.host.startListening()
+    }
+
+    override fun onStop() {
+        widgets.host.stopListening()
+        super.onStop()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        widgets.saveState(outState)
+    }
+
+    @Deprecated("Used by the Android widget configuration flow")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!widgets.result(requestCode, resultCode)) super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {

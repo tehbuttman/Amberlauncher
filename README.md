@@ -1,12 +1,16 @@
 # AmberOS Launcher
-A clean, true-OLED-black **native Android Home Launcher** built in Kotlin + Jetpack Compose + Material 3, designed as a fast everyday One UI Home replacement (`android.intent.category.HOME`).
-## Features
-- **3-page Horizontal Pager**:
-  - **Page 0 (Today View)**: Live clock/date, real Battery % & charging status (`BatteryManager`), Media Now Playing shortcut, persistent Quick Note, and Planet Fitness streak tracker.
-  - **Page 1 (Home Screen)**: At-a-glance clock/date header, 4- or 5-column real installed app icon grid (renders adaptive icons cleanly), floating Search pill with instant app filtering and live math evaluator, and a 4-icon frosted Dock (auto-picks Phone, Messages, Browser, Camera/Music or your pinned apps).
-  - **Page 2 (App Library)**: Auto-grouped searchable list of all installed apps with long-press quick menu (**Pin to Dock**, **App Info**, **Uninstall**, **Hide**).
-- **Control Center Overlay**: Slide down (or tap the top control handle) for real Flashlight (`CameraManager.setTorchMode`), Android system Settings Panels (`Wi-Fi`, `Bluetooth`, `Display`, `Sound`), brightness slider, and quick app shortcuts.
-- **Settings Sheet**: Accent color swatches (Amber `#F0A860`, Blue, Emerald, Rose, White), 4 vs. 5 column grid, Show/Hide labels, Reset Hidden Apps, and **Set as Default Launcher** (`RoleManager.ROLE_HOME` / `ACTION_HOME_SETTINGS`).
+
+AmberOS 2 is a native Android home launcher with a four-app dock, a searchable App Library, and four original wallpapers including a solid-black OLED option.
+
+## Using the home screen
+
+- Swipe between Today, Home, and Library or tap the tabs. Today holds quick notes, battery status, a media shortcut, and a fitness check-in.
+- Tap **+** by the clock to add an installed Android widget. Android may ask for permission or open the widget's setup screen. Use the widget menu to resize or remove it.
+- Tap **Search** or pull down on the left half of the clock header. Find apps, calculate expressions, revisit recently opened apps, or jump to device settings.
+- Pull down on the right half of the header or tap the controls icon. Change media volume and launcher brightness, toggle the torch, or open Android connectivity and sound panels.
+- Open **Library** to browse category folders. Long-press an app to pin it to the dock, hide it, open app info, or use shortcuts the app supplies while AmberOS is the default home.
+- Tap the palette beside Search to change the wallpaper, accent, column count, or icon labels.
+
 ## Build & Install (3 Simple Options)
 ### Option 1: Zero-Local-Setup APK via GitHub Actions
 1. Push the project to `main` or `master`, with `settings.gradle.kts`, `app/`, and `.github/` at the repository root.

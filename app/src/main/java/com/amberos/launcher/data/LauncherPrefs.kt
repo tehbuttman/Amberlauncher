@@ -16,6 +16,8 @@ enum class AccentPreset(val key: String, val label: String, val hex: Long) {
 }
 data class LauncherState(
     val oledBlack: Boolean = true,
+    val wallpaper: String = "DUSK",
+    val recentApps: List<String> = emptyList(),
     val accentPreset: AccentPreset = AccentPreset.AMBER,
     val gridColumns: Int = 4,
     val showLabels: Boolean = true,
@@ -35,6 +37,8 @@ class LauncherPrefs(context: Context) {
         val dockRaw = prefs.getString(KEY_DOCK_PACKAGES, "").orEmpty()
         val dockList = if (dockRaw.isBlank()) emptyList() else dockRaw.split(",").filter { it.isNotBlank() }
         return LauncherState(
+            wallpaper = prefs.getString("wallpaper", "DUSK") ?: "DUSK",
+            recentApps = recent(),
             oledBlack = prefs.getBoolean(KEY_OLED_BLACK, true),
             accentPreset = AccentPreset.fromKey(prefs.getString(KEY_ACCENT, AccentPreset.AMBER.key)),
             gridColumns = prefs.getInt(KEY_GRID_COLUMNS, 4).coerceIn(4, 5),
@@ -46,6 +50,16 @@ class LauncherPrefs(context: Context) {
             pfLastCheckInDate = prefs.getString(KEY_PF_LAST_DATE, "").orEmpty()
         )
     }
+    private fun recent() = prefs.getString("recent", "").orEmpty().split(',').filter { it.isNotEmpty() }
+
+    fun recordLaunch(id: String): List<String> {
+        val entries = (listOf(id) + recent()).distinct().take(8)
+        prefs.edit().putString("recent", entries.joinToString(",")).apply()
+        return entries
+    }
+
+    fun setWallpaper(choice: String) = prefs.edit().putString("wallpaper", choice).apply()
+
     fun setAccent(preset: AccentPreset) {
         prefs.edit().putString(KEY_ACCENT, preset.key).apply()
     }
